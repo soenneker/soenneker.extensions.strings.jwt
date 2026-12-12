@@ -50,21 +50,24 @@ public static class JwtStringsExtension
             if (payloadB64Url.IsEmpty || payloadB64Url.Length > _maxPayloadChars)
                 return null;
 
-            // Decode Base64Url payload into rented byte[]
+            // Keep small payloads on the stack and bound stack usage for larger tokens.
             int maxDecodedLen = GetMaxBase64DecodedLength(payloadB64Url.Length);
-            byte[] rented = ArrayPool<byte>.Shared.Rent(maxDecodedLen);
+            byte[]? rented = null;
+            Span<byte> payload = maxDecodedLen <= 512
+                ? stackalloc byte[maxDecodedLen]
+                : (rented = ArrayPool<byte>.Shared.Rent(maxDecodedLen));
             var bytesWritten = 0;
 
             try
             {
                 // Base64Url in System.Buffers.Text handles '-'/'_' and missing padding
-                OperationStatus status = Base64Url.DecodeFromChars(payloadB64Url, rented, out int charsConsumed, out bytesWritten, isFinalBlock: true);
+                OperationStatus status = Base64Url.DecodeFromChars(payloadB64Url, payload, out int charsConsumed, out bytesWritten, isFinalBlock: true);
 
                 if (status != OperationStatus.Done || charsConsumed != payloadB64Url.Length || bytesWritten <= 0)
                     return null;
 
                 // Scan JSON for "exp" without JsonDocument allocations
-                var reader = new Utf8JsonReader(new ReadOnlySpan<byte>(rented, 0, bytesWritten), isFinalBlock: true, state: default);
+                var reader = new Utf8JsonReader(payload[..bytesWritten], isFinalBlock: true, state: default);
 
                 while (reader.Read())
                 {
@@ -88,8 +91,9 @@ public static class JwtStringsExtension
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(rented.AsSpan(0, bytesWritten));
-                ArrayPool<byte>.Shared.Return(rented, clearArray: false);
+                CryptographicOperations.ZeroMemory(payload[..bytesWritten]);
+                if (rented is not null)
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: false);
             }
         }
         catch (Exception e)
