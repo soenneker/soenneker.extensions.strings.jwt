@@ -27,7 +27,7 @@ public static class JwtStringsExtension
     /// <param name="logger">An optional logger to record critical errors if parsing fails.</param>
     /// <returns>The expiration date of the JWT as a <see cref="DateTime"/> if valid; otherwise, <c>null</c>.</returns>
     [Pure, MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public static DateTime? ToJwtExpiration(this string? jwt, ILogger? logger = null)
+    public static DateTime? ToJwtExpiration(this string jwt, ILogger? logger = null)
     {
         if (jwt.IsNullOrWhiteSpace())
             return null;
